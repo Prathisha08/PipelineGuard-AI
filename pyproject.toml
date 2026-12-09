@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pipelineguard-ai"
+version = "1.0.3"
+description = "PipelineGuard AI — Production-Ready, Real-Time GitHub Security and DevSecOps Platform"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "fastapi>=0.109.0",
+    "uvicorn>=0.27.0",
+    "pydantic>=2.0.0",
+    "pyyaml>=6.0.1",
+    "requests>=2.31.0",
+    "sqlalchemy>=2.0.0",
+    "watchdog>=3.0.0",
+]
+
+[project.scripts]
+pipelineguard = "pipelineguard.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

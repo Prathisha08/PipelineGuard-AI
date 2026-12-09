@@ -1,0 +1,49 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    background-color: #080B20;
+    color: #FFFFFF;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #080B20;
+}
+::-webkit-scrollbar-thumb {
+  background: #1F294D;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3478FF;
+}
+
+/* Glow effects */
+.glow-blue {
+  box-shadow: 0 0 35px -5px rgba(52, 120, 255, 0.4);
+}
+.glow-cyan {
+  box-shadow: 0 0 30px -5px rgba(0, 191, 255, 0.4);
+}
+.glow-text-cyan {
+  text-shadow: 0 0 15px rgba(0, 191, 255, 0.6);
+}
+.glow-purple {
+  box-shadow: 0 0 35px -5px rgba(118, 85, 255, 0.4);
+}
+
+/* Circuit board grid overlay */
+.circuit-grid {
+  background-size: 40px 40px;
+  background-image: 
+    linear-gradient(to right, rgba(52, 120, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(52, 120, 255, 0.05) 1px, transparent 1px);
+}

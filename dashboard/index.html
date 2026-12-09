@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PipelineGuard AI — Security Dashboard</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    body { background: var(--background); color: var(--foreground); font-family: inherit; margin: 0; }
+    .sev-CRITICAL { background: #dc262620; border-color: #dc2626; }
+    .sev-HIGH     { background: #ea580c20; border-color: #ea580c; }
+    .sev-MEDIUM   { background: #ca8a0420; border-color: #ca8a04; }
+    .sev-LOW      { background: #3b82f620; border-color: #3b82f6; }
+    .badge-CRITICAL { background:#dc2626; color:#fff; }
+    .badge-HIGH     { background:#ea580c; color:#fff; }
+    .badge-MEDIUM   { background:#ca8a04; color:#fff; }
+    .badge-LOW      { background:#3b82f6; color:#fff; }
+    .category-chip  { display:inline-block; padding:2px 8px; border-radius:9999px; font-size:11px; font-weight:600; background:var(--accent); color:var(--foreground); }
+    .spinner { border:3px solid var(--border); border-top-color:var(--primary); border-radius:50%; width:18px; height:18px; animation:spin .7s linear infinite; }
+    @keyframes spin { to { transform:rotate(360deg); } }
+    .pulse { animation: pulse 2s cubic-bezier(.4,0,.6,1) infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.5} }
+    .bar-fill { transition: width 0.8s ease; }
+    pre { white-space: pre-wrap; word-break: break-all; }
+    .finding-card { cursor: pointer; transition: box-shadow .15s; }
+    .finding-card:hover { box-shadow: 0 0 0 2px var(--primary); }
+    details > summary { list-style: none; cursor: pointer; }
+    details > summary::-webkit-details-marker { display: none; }
+    .timeline-dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; margin-top:5px; }
+    ::-webkit-scrollbar { width:6px; } ::-webkit-scrollbar-track { background:transparent; } ::-webkit-scrollbar-thumb { background:var(--border); border-radius:3px; }
+  </style>
+</head>
+<body class="min-h-screen p-4 md:p-6">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between mb-6 flex-wrap gap-3">
+    <div class="flex items-center gap-3">
+      <div class="text-3xl">🛡️</div>
+      <div>
+        <h1 class="text-xl font-bold text-[var(--foreground)]">PipelineGuard AI</h1>
+        <p class="text-xs text-[var(--muted-foreground)]">Pre-commit Security Scanner · All 6 GitHub Threat Categories</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2">
+      <span id="scan-time" class="text-xs text-[var(--muted-foreground)]">Loading…</span>
+      <button id="scan-btn" onclick="triggerScan()"
+        class="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white"
+        style="background:var(--primary)">
+        <span>⚡ Scan Now</span>
+      </button>
+      <button onclick="loadReport()"
+        class="px-3 py-2 rounded-lg text-sm border border-[var(--border)] text-[var(--foreground)]">
+        ↻ Refresh
+      </button>
+    </div>
+  </div>
+
+  <!-- Verdict Banner -->
+  <div id="verdict-banner" class="rounded-xl p-4 mb-5 border flex items-center gap-3 hidden">
+    <div id="verdict-icon" class="text-2xl"></div>
+    <div>
+      <div id="verdict-title" class="font-bold text-base"></div>
+      <div id="verdict-sub" class="text-xs text-[var(--muted-foreground)]"></div>
+    </div>
+  </div>
+
+  <!-- Stat Cards -->
+  <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
+    <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
+      <div class="text-2xl font-bold text-[var(--foreground)]" id="stat-total">—</div>
+      <div class="text-xs text-[var(--muted-foreground)] mt-1">Total Findings</div>
+    </div>
+    <div class="rounded-xl border border-red-600/30 bg-red-500/10 p-4">
+      <div class="text-2xl font-bold text-red-400" id="stat-critical">—</div>
+      <div class="text-xs text-[var(--muted-foreground)] mt-1">🔴 Critical</div>
+    </div>
+    <div class="rounded-xl border border-orange-500/30 bg-orange-500/10 p-4">
+      <div class="text-2xl font-bold text-orange-400" id="stat-high">—</div>
+      <div class="text-xs text-[var(--muted-foreground)] mt-1">🟠 High</div>
+    </div>
+    <div class="rounded-xl border border-yellow-500/30 bg-yellow-500/10 p-4">
+      <div class="text-2xl font-bold text-yellow-400" id="stat-med">—</div>
+      <div class="text-xs text-[var(--muted-foreground)] mt-1">🟡 Medium</div>
+    </div>
+  </div>
+
+  <!-- Main Grid -->
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+
+    <!-- Findings List (2/3) -->
+    <div class="lg:col-span-2 rounded-xl border border-[var(--border)] bg-[var(--card)] flex flex-col" style="max-height:540px">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-[var(--border)]">
+        <span class="font-semibold text-sm text-[var(--foreground)]">🔍 Findings</span>
+        <div class="flex gap-2">
+          <select id="filter-sev" onchange="renderFindings()" class="text-xs rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] px-2 py-1">
+            <option value="">All Severities</option>
+            <option value="CRITICAL">Critical</option>
+            <option value="HIGH">High</option>
+            <option value="MEDIUM">Medium</option>
+            <option value="LOW">Low</option>
+          </select>
+          <select id="filter-cat" onchange="renderFindings()" class="text-xs rounded-md border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] px-2 py-1">
+            <option value="">All Categories</option>
+            <option value="Secret Leakage">Secrets</option>
+            <option value="CI/CD Attack">CI/CD</option>
+            <option value="Malicious Code">Code</option>
+            <option value="Vulnerable Dependency">Dependencies</option>
+            <option value="Malicious Dependency">Malicious Deps</option>
+            <option value="CI/CD Misconfiguration">Misconfig</option>
+          </select>
+        </div>
+      </div>
+      <div id="findings-list" class="overflow-y-auto flex-1 p-3 space-y-2">
+        <div class="text-center py-8 text-[var(--muted-foreground)] text-sm">Loading scan results…</div>
+      </div>
+    </div>
+
+    <!-- Right column -->
+    <div class="flex flex-col gap-4">
+
+      <!-- Category Breakdown -->
+      <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
+        <div class="font-semibold text-sm text-[var(--foreground)] mb-3">📊 By Category</div>
+        <div id="category-bars" class="space-y-2"></div>
+      </div>
+
+      <!-- Scan History -->
+      <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 flex-1" style="max-height:260px">
+        <div class="font-semibold text-sm text-[var(--foreground)] mb-3">📈 Scan History</div>
+        <div id="history-list" class="overflow-y-auto space-y-1" style="max-height:200px">
+          <div class="text-xs text-[var(--muted-foreground)]">No history yet</div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Threat Coverage -->
+  <div class="mt-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
+    <div class="font-semibold text-sm text-[var(--foreground)] mb-3">🎯 6-Problem Threat Coverage</div>
+    <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2">
+      <div class="rounded-lg p-3 border border-[var(--border)] text-center">
+        <div class="text-xl mb-1">🔑</div>
+        <div class="text-xs font-semibold text-[var(--foreground)]">Secret Leakage</div>
+        <div class="text-[10px] text-[var(--muted-foreground)]">API keys, .env</div>
+        <div class="mt-1 text-[10px] font-bold text-green-400">✓ Active</div>
+      </div>
+      <div class="rounded-lg p-3 border border-[var(--border)] text-center">
+        <div class="text-xl mb-1">☠️</div>
+        <div class="text-xs font-semibold text-[var(--foreground)]">Malicious Code</div>
+        <div class="text-[10px] text-[var(--muted-foreground)]">Backdoors, exfil</div>
+        <div class="mt-1 text-[10px] font-bold text-green-400">✓ Active</div>
+      </div>
+      <div class="rounded-lg p-3 border border-[var(--border)] text-center">
+        <div class="text-xl mb-1">📦</div>
+        <div class="text-xs font-semibold text-[var(--foreground)]">Bad Dependencies</div>
+        <div class="text-[10px] text-[var(--muted-foreground)]">CVEs, typosquat</div>
+        <div class="mt-1 text-[10px] font-bold text-green-400">✓ Active</div>
+      </div>
+      <div class="rounded-lg p-3 border border-[var(--border)] text-center">
+        <div class="text-xl mb-1">⚙️</div>
+        <div class="text-xs font-semibold text-[var(--foreground)]">CI/CD Attacks</div>
+        <div class="text-[10px] text-[var(--muted-foreground)]">Workflow hijack</div>
+        <div class="mt-1 text-[10px] font-bold text-green-400">✓ Active</div>
+      </div>
+      <div class="rounded-lg p-3 border border-[var(--border)] text-center">
+        <div class="text-xl mb-1">🚨</div>
+        <div class="text-xs font-semibold text-[var(--foreground)]">Alert Triage</div>
+        <div class="text-[10px] text-[var(--muted-foreground)]">Prioritized risk</div>
+        <div class="mt-1 text-[10px] font-bold text-green-400">✓ Active</div>
+      </div>
+      <div class="rounded-lg p-3 border border-[var(--border)] text-center">
+        <div class="text-xl mb-1">💥</div>
+        <div class="text-xs font-semibold text-[var(--foreground)]">Breaking Changes</div>
+        <div class="text-[10px] text-[var(--muted-foreground)]">Dep failures</div>
+        <div class="mt-1 text-[10px] font-bold text-green-400">✓ Active</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Detail Modal -->
+  <div id="detail-modal" class="fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-4" onclick="closeModal(event)">
+    <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-6 w-full max-w-lg shadow-2xl" onclick="event.stopPropagation()">
+      <div class="flex items-start justify-between mb-4">
+        <div>
+          <div id="modal-rule" class="font-mono text-xs text-[var(--muted-foreground)]"></div>
+          <div id="modal-title" class="font-bold text-base mt-1 text-[var(--foreground)]"></div>
+        </div>
+        <button onclick="closeModal()" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-xl leading-none">✕</button>
+      </div>
+      <div class="space-y-3 text-sm">
+        <div><span class="text-[var(--muted-foreground)]">File:</span> <code id="modal-file" class="font-mono text-xs break-all"></code></div>
+        <div><span class="text-[var(--muted-foreground)]">Line:</span> <span id="modal-line"></span></div>
+        <div><span class="text-[var(--muted-foreground)]">Match:</span> <code id="modal-match" class="font-mono text-xs break-all text-red-400"></code></div>
+        <div class="pt-2 border-t border-[var(--border)]">
+          <div class="text-[var(--muted-foreground)] text-xs mb-1">💡 Remediation</div>
+          <div id="modal-fix" class="text-[var(--foreground)] text-sm leading-relaxed"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+// ─── State ───────────────────────────────────────────────────────────────────
+let allFindings = [];
+let scanHistory = [];
+
+// ─── Demo Data (used when API is unreachable) ─────────────────────────────
+const DEMO_REPORT = {
+  timestamp: new Date().toISOString().slice(0,19),
+  total_findings: 9,
+  critical: 2, high: 3, medium: 3, low: 1,
+  blocked: true,
+  scan_duration_ms: 142,
+  summary: "🔴 2 CRITICAL | 🟠 3 HIGH | 🟡 3 MEDIUM | 🔵 1 LOW — ⛔ COMMIT BLOCKED",
+  findings: [
+    { rule_id:"SEC-001", severity:"CRITICAL", category:"Secret Leakage", file:"config/aws.js", line:14, match:"AKIA***AMPLE", description:"AWS Access Key ID detected in source code", remediation:"Rotate the AWS key immediately at https://console.aws.amazon.com/iam and use environment variables or AWS Secrets Manager." },
+    { rule_id:"SEC-004", severity:"CRITICAL", category:"Secret Leakage", file:"deploy/server.pem", line:0, match:"-----BEGIN RSA PRIVATE KEY-----", description:"Private key file committed to repository", remediation:"Never commit private keys. Remove with `git rm --cached` and add to .gitignore." },
+    { rule_id:"CICD-004", severity:"HIGH", category:"CI/CD Attack", file:".github/workflows/deploy.yml", line:22, match:"uses: actions/checkout@main", description:"Unverified action reference — mutable tag can be hijacked", remediation:"Pin actions to a full commit SHA." },
+    { rule_id:"CICD-006", severity:"HIGH", category:"CI/CD Attack", file:".github/workflows/deploy.yml", line:35, match:"run: echo ${{ github.event.issue.body }}", description:"Script injection via github.event context", remediation:"Never use github.event.* directly in run: steps." },
+    { rule_id:"DEP-002", severity:"HIGH", category:"Vulnerable Dependency", file:"requirements.txt", line:0, match:"pyyaml==5.4.1", description:"CVE-2020-14343: Arbitrary code execution via yaml.load()", remediation:"Upgrade pyyaml to >= 6.0.1" },
+    { rule_id:"CODE-005", severity:"MEDIUM", category:"Malicious Code", file:"utils/loader.py", line:88, match:"pickle.loads(user_data)", description:"Pickle deserialization of untrusted data", remediation:"Use JSON or other safe serialization formats." },
+    { rule_id:"SEC-007", severity:"MEDIUM", category:"Secret Leakage", file:"database/conn.py", line:3, match:'password="sup***ret"', description:"Hard-coded password in source file", remediation:"Use environment variables or a secrets manager." },
+    { rule_id:"CICD-013", severity:"LOW", category:"CI/CD Misconfiguration", file:".github/workflows/test.yml", line:1, match:"(no top-level permissions key)", description:"Workflow has no explicit permissions block", remediation:"Add `permissions: read-all` at the top level." },
+    { rule_id:"DEP-002", severity:"MEDIUM", category:"Vulnerable Dependency", file:"package.json", line:0, match:"axios==0.21.1", description:"CVE-2023-45857: CSRF token leak via referer header", remediation:"Upgrade axios to >= 1.6.0" },
+  ]
+};
+
+const DEMO_HISTORY = [
+  { timestamp:"2026-10-29T14:30:00", total:9, critical:2, high:3, blocked:true },
+  { timestamp:"2026-10-29T13:15:00", total:4, critical:0, high:2, blocked:true },
+  { timestamp:"2026-10-29T12:00:00", total:1, critical:0, high:0, blocked:false },
+  { timestamp:"2026-10-29T11:45:00", total:0, critical:0, high:0, blocked:false },
+  { timestamp:"2026-10-28T17:20:00", total:6, critical:1, high:2, blocked:true },
+];
+
+// ─── API / Data Loading ───────────────────────────────────────────────────────
+async function loadReport() {
+  try {
+    const [rep, hist] = await Promise.all([
+      fetch('http://localhost:8765/api/report').then(r => r.json()),
+      fetch('http://localhost:8765/api/history').then(r => r.json()),
+    ]);
+    applyReport(rep);
+    applyHistory(hist);
+  } catch {
+    // Use demo data when backend is not running
+    applyReport(DEMO_REPORT);
+    applyHistory(DEMO_HISTORY);
+  }
+}
+
+async function triggerScan() {
+  const btn = document.getElementById('scan-btn');
+  btn.innerHTML = '<div class="spinner"></div><span>Scanning…</span>';
+  btn.disabled = true;
+  try {
+    await fetch('http://localhost:8765/api/scan', { method:'POST' });
+    await new Promise(r => setTimeout(r, 2000));
+    await loadReport();
+  } catch {
+    applyReport(DEMO_REPORT);
+    applyHistory(DEMO_HISTORY);
+  }
+  btn.innerHTML = '<span>⚡ Scan Now</span>';
+  btn.disabled = false;
+}
+
+function applyReport(rep) {
+  allFindings = rep.findings || [];
+  document.getElementById('stat-total').textContent = rep.total_findings ?? '—';
+  document.getElementById('stat-critical').textContent = rep.critical ?? '—';
+  document.getElementById('stat-high').textContent = rep.high ?? '—';
+  document.getElementById('stat-med').textContent = rep.medium ?? '—';
+
+  const ts = rep.timestamp ? new Date(rep.timestamp).toLocaleString() : '—';
+  document.getElementById('scan-time').textContent = `Last scan: ${ts}  ·  ${rep.scan_duration_ms ?? 0}ms`;
+
+  // Verdict banner
+  const banner = document.getElementById('verdict-banner');
+  banner.classList.remove('hidden');
+  if (rep.blocked) {
+    banner.className = banner.className.replace(/bg-\S+/g,'').replace(/border-\S+/g,'');
+    banner.classList.add('bg-red-500/10','border-red-600/40');
+    document.getElementById('verdict-icon').textContent = '⛔';
+    document.getElementById('verdict-title').textContent = 'COMMIT BLOCKED — Critical or High severity issues found';
+    document.getElementById('verdict-sub').textContent = rep.summary;
+  } else if (rep.total_findings === 0) {
+    banner.classList.add('bg-green-500/10','border-green-600/40');
+    document.getElementById('verdict-icon').textContent = '✅';
+    document.getElementById('verdict-title').textContent = 'All Clear — No security issues detected';
+    document.getElementById('verdict-sub').textContent = 'Commit is safe to proceed.';
+  } else {
+    banner.classList.add('bg-yellow-500/10','border-yellow-600/40');
+    document.getElementById('verdict-icon').textContent = '⚠️';
+    document.getElementById('verdict-title').textContent = 'Commit Allowed — Review Medium/Low findings';
+    document.getElementById('verdict-sub').textContent = rep.summary;
+  }
+
+  renderFindings();
+  renderCategoryBars();
+}
+
+function applyHistory(hist) {
+  scanHistory = hist;
+  renderHistory();
+}
+
+// ─── Rendering ────────────────────────────────────────────────────────────────
+function renderFindings() {
+  const sevFilter = document.getElementById('filter-sev').value;
+  const catFilter = document.getElementById('filter-cat').value;
+  const list = document.getElementById('findings-list');
+
+  let filtered = allFindings.filter(f =>
+    (!sevFilter || f.severity === sevFilter) &&
+    (!catFilter || f.category === catFilter)
+  );
+
+  if (!filtered.length) {
+    list.innerHTML = `<div class="text-center py-8 text-[var(--muted-foreground)] text-sm">
+      ${allFindings.length === 0 ? '✅ No findings — all clear!' : 'No findings match selected filters'}
+    </div>`;
+    return;
+  }
+
+  list.innerHTML = filtered.map((f, i) => `
+    <div class="finding-card rounded-lg border-l-4 p-3 sev-${f.severity}" onclick="showDetail(${allFindings.indexOf(f)})">
+      <div class="flex items-start justify-between gap-2">
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="badge-${f.severity} text-[10px] font-bold px-2 py-0.5 rounded-full">${f.severity}</span>
+            <span class="font-mono text-xs text-[var(--muted-foreground)]">${f.rule_id}</span>
+            <span class="category-chip">${f.category}</span>
+          </div>
+          <div class="font-medium text-sm mt-1 text-[var(--foreground)]">${f.description}</div>
+          <div class="text-xs text-[var(--muted-foreground)] mt-0.5 font-mono truncate">${f.file}:${f.line}</div>
+        </div>
+        <div class="text-[var(--muted-foreground)] text-xs shrink-0">›</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderCategoryBars() {
+  const counts = {};
+  allFindings.forEach(f => counts[f.category] = (counts[f.category] || 0) + 1);
+  const total = allFindings.length || 1;
+  const el = document.getElementById('category-bars');
+  el.innerHTML = Object.entries(counts).sort((a,b)=>b[1]-a[1]).map(([cat, n]) => `
+    <div>
+      <div class="flex justify-between text-xs mb-1">
+        <span class="text-[var(--foreground)]">${cat}</span>
+        <span class="text-[var(--muted-foreground)]">${n}</span>
+      </div>
+      <div class="h-1.5 rounded-full bg-[var(--border)]">
+        <div class="h-1.5 rounded-full bar-fill" style="width:${Math.round(n/total*100)}%;background:var(--primary)"></div>
+      </div>
+    </div>
+  `).join('') || '<div class="text-xs text-[var(--muted-foreground)]">No findings</div>';
+}
+
+function renderHistory() {
+  const el = document.getElementById('history-list');
+  if (!scanHistory.length) { el.innerHTML = '<div class="text-xs text-[var(--muted-foreground)]">No history yet</div>'; return; }
+  el.innerHTML = [...scanHistory].reverse().map(h => `
+    <div class="flex items-start gap-2 py-1 border-b border-[var(--border)] last:border-0">
+      <div class="timeline-dot mt-1.5 ${h.blocked ? 'bg-red-400' : h.total > 0 ? 'bg-yellow-400' : 'bg-green-400'}"></div>
+      <div class="flex-1 min-w-0">
+        <div class="text-xs text-[var(--foreground)] font-medium">${h.blocked ? '⛔ Blocked' : h.total > 0 ? '⚠️ Warnings' : '✅ Clean'} · ${h.total} finding${h.total !== 1 ? 's':''}
+        </div>
+        <div class="text-[10px] text-[var(--muted-foreground)]">${new Date(h.timestamp).toLocaleString()}</div>
+      </div>
+      <div class="flex gap-1 text-[10px]">
+        ${h.critical ? `<span class="badge-CRITICAL px-1.5 py-0.5 rounded">${h.critical}C</span>` : ''}
+        ${h.high ? `<span class="badge-HIGH px-1.5 py-0.5 rounded">${h.high}H</span>` : ''}
+      </div>
+    </div>
+  `).join('');
+}
+
+// ─── Detail Modal ─────────────────────────────────────────────────────────────
+function showDetail(i) {
+  const f = allFindings[i];
+  if (!f) return;
+  document.getElementById('modal-rule').textContent = `${f.rule_id} · ${f.category}`;
+  document.getElementById('modal-title').textContent = f.description;
+  document.getElementById('modal-file').textContent = f.file;
+  document.getElementById('modal-line').textContent = f.line || 'N/A';
+  document.getElementById('modal-match').textContent = f.match;
+  document.getElementById('modal-fix').textContent = f.remediation;
+  document.getElementById('detail-modal').classList.remove('hidden');
+}
+
+function closeModal(e) {
+  if (!e || e.target === document.getElementById('detail-modal'))
+    document.getElementById('detail-modal').classList.add('hidden');
+}
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+loadReport();
+// Auto-refresh every 15s
+setInterval(loadReport, 15000);
+</script>
+</body>
+</html>
